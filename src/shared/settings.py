@@ -25,12 +25,12 @@ def load_settings(settings_file) -> Settings:
         data = json.load(f)
 
     # Construct the nested EmbeddingModel first
-    embedding_data = data.get("embedding", {})
-    if isinstance(embedding_data, dict):
-        embedding_obj = EmbeddingModel(**embedding_data)
-    else:
+    embedding_data = data.get("embedding")
+    if not isinstance(embedding_data, dict):
         raise ValueError("'embedding' in settings must be an object with 'model' and 'vectorDimensions'")
+    embedding_obj = EmbeddingModel(**embedding_data)
 
     # Now construct Settings with the proper EmbeddingModel instance
-    data["embedding"] = embedding_obj
-    return Settings(**data)
+    return Settings(embedding=embedding_obj)
+    # data["embedding"] = embedding_obj
+    # return Settings(**data)

@@ -48,6 +48,19 @@ function getTables(vectorDimension) {
         chunk_id INTEGER PRIMARY KEY,
         embedding float[${vectorDimension}]
     );
+
+    CREATE TRIGGER IF NOT EXISTS chunks_delete_vec
+    AFTER DELETE ON chunks
+    BEGIN
+        DELETE FROM vec_chunks WHERE chunk_id = OLD.id;
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS sources_insert_touch
+    AFTER INSERT ON sources
+    BEGIN
+        UPDATE collections SET update_time = CURRENT_TIMESTAMP
+        WHERE id = NEW.collection_id;
+    END;
     `
     return ddl;
 }
@@ -55,7 +68,7 @@ function getTables(vectorDimension) {
 const selectCollections = 'SELECT id, name, description, image_url FROM collections ORDER BY update_time DESC';
 const selectCollection = 'SELECT id, name, description, image_url FROM collections WHERE id = ?';
 const insertCollection = 'INSERT INTO collections (name, description, image_url) VALUES (?, ?, ?)';
-const insertSource = 'INSERT INTO sources (collection_id, title, author, source_type, file_path) VALUES (?, ?, ?, ?, ?)';
+const insertSource = 'INSERT INTO sources (collection_id, title, author, source_type, file_path, file_hash) VALUES (?, ?, ?, ?, ?, ?)';
 const selectSources = `SELECT 
             id, 
             collection_id, 

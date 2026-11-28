@@ -6,10 +6,9 @@ import uuid
 from pathlib import Path
 from docling.document_converter import DocumentConverter
 from docling_core.types.doc.document import DoclingDocument
-from embed import embed_chunks
-from db import LibraryDB
+from shared.db import LibraryDB
 from source import Source
-from settings import load_settings
+from shared.settings import load_settings
 
 # Change the file extension for the given file.
 def change_extension(file_name: str, new_extension: str) -> str:
@@ -42,10 +41,10 @@ def process_doc(location: str, cid: int, config_path: str):
     dbPath = os.path.join(config_path, "library.db")
     converter = DocumentConverter()
     doc = converter.convert(location).document
-    with LibraryDB(dbPath) as db:
+    with LibraryDB(dbPath, settings) as db:
         try:
             source_id = save_doc(location, cid, db, doc, config_path)
-            embed_chunks(doc, int(source_id), db, settings)
+            db.embed_chunks(doc, int(source_id))
             db.conn.commit()  # Commit after adding all chunks
         except Exception as e:
             db.conn.rollback()
@@ -73,7 +72,7 @@ def save_doc(location: str, cid: int, db: LibraryDB, doc: DoclingDocument, confi
     return db.add_source(source, False)  # Do not auto-commit here; commit after adding chunks
 
 
-# Main entry point for the script    
+# Main entry point for the script
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Process a file or URL.")
     parser.add_argument('--loc', type=str, help='Path of the file to process.', required=True)

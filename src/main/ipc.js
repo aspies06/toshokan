@@ -55,7 +55,7 @@ const SERVER_PORT = 8000; // hard-coded for now, can be made configurable later
 async function createServer() {
   if (serverShell) return serverShell;
   serverShell = await startScript(serverScript,
-    ['--port', SERVER_PORT]
+    ['--port', SERVER_PORT, '--config', userDataFolder]
   );
   return serverShell;
 }
