@@ -1,13 +1,26 @@
+from __future__ import annotations
+import struct
 import sqlite3
 import sqlite_vec
-from source import Source
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from pipeline.source import Source
+
+from docling_core.transforms.chunker.hybrid_chunker import HybridChunker
+from docling_core.types.doc.document import DoclingDocument
+
+from sentence_transformers import SentenceTransformer
 
 class LibraryDB:
     """
-    A class to manage the SQLite database for storing sources, chunks, and embeddings/
+    A class to manage the SQLite database for storing sources, chunks, and embeddings
     """
-    def __init__(self, db_path: str):
+    def __init__(self, db_path: str, settings):
         self.db_path = db_path
+        self.model = SentenceTransformer(settings.embedding.model)
 
     def connect(self) -> None:
         """
@@ -18,6 +31,7 @@ class LibraryDB:
         sqlite_vec.load(self.conn)
         self.conn.enable_load_extension(False)
         self.conn.execute("PRAGMA journal_mode = WAL;")
+        self.conn.execute("PRAGMA foreign_keys = ON;")
 
     def add_source(self, source: Source, auto_commit: bool = True) -> int:
         """
@@ -28,9 +42,7 @@ class LibraryDB:
         Returns:
             int: The ID of the newly added source.
         """
-        cur = self.conn.cursor()
-        cur.execute("BEGIN")
-        cur.execute(
+        cur = self.conn.execute(
             """
             INSERT INTO sources(
             collection_id, title, author, source_type, file_path, file_hash)
@@ -38,11 +50,11 @@ class LibraryDB:
             """,
             (source.cid, source.title, source.author, source.source_type, source.file_path, source.file_hash)
         )
-        if auto_commit:
-            self.conn.commit()
-
         if cur.lastrowid is None:
             raise Exception("Failed to add source to the database.")
+        
+        if auto_commit:
+            self.conn.commit()
         else:
             return cur.lastrowid
 
@@ -57,8 +69,7 @@ class LibraryDB:
         Returns:
             int: The ID of the newly added chunk.
         """
-        cur = self.conn.cursor()
-        cur.execute(
+        cur = self.conn.execute(
             """
             INSERT INTO chunks(
             source_id, chunk_index, content, token_count)
@@ -67,6 +78,8 @@ class LibraryDB:
             (source_id, chunk_id, chunk["content"], chunk["token_count"])
         )
         id = cur.lastrowid
+        if id is None:
+            raise Exception("Failed to add chunk to the database.")
 
         self.conn.execute(
             """
@@ -76,13 +89,74 @@ class LibraryDB:
             """,
             (id, chunk["embedding"])
         )
+
         if auto_commit:
             self.conn.commit()
+        return id
 
-        if id is None:
-            raise Exception("Failed to add chunk to the database.")
-        else:
-            return id
+    def embed_chunks(self, doc: DoclingDocument, source_id: int) -> None:
+        """
+        Chunks the document and creates embeddings for the chunks
+        Args:
+            doc: The document to embed.
+            source_id (int): The ID of the source document in the database.
+            db (LibraryDB): The database instance to store the embeddings.
+            settings (Settings): The application settings.
+        """
+        chunker = HybridChunker()
+        chunk_iter = chunker.chunk(doc)
+
+        texts = [chunker.contextualize(chunk) for chunk in chunk_iter]
+        embeddings = self.model.encode(texts)
+        embedding_chunks = [
+            {"content": text, "token_count": len(text.split()), "embedding": self.serialize_embedding(embedding.tolist())}
+            for text, embedding in zip(texts, embeddings)
+        ]
+
+        for i, chunk in enumerate(embedding_chunks):
+            self.add_chunk(source_id, i, chunk, False)
+        
+    def retrieve(self, query: str, top_k: int = 3) -> list[dict]:
+        """
+        Find the top k most relevant chunks for a query
+        """
+        query_emb = self.model.encode(query)
+        ser_emb = self.serialize_embedding(query_emb.tolist())
+
+        sql = """
+            WITH matches AS (
+                SELECT chunk_id, distance
+                FROM vec_chunks
+                WHERE embedding MATCH ? AND k = ? 
+            )
+
+            SELECT
+                c.id as chunk_id,
+                c.source_id,
+                c.chunk_index,
+                c.content,
+                c.token_count,
+                s.title,
+                s.author,
+                s.file_path,
+                m.distance
+            FROM matches as m
+            JOIN chunks AS c on c.id = m.chunk_id
+            JOIN sources AS s on s.id = c.source_id
+            ORDER BY distance
+        """
+
+        cur = self.conn.execute(sql, (query_emb, top_k))
+        columns = [col[0] for col in cur.description]
+        return [dict(zip(columns, row)) for row in cur.fetchall()]
+
+    def serialize_embedding(self, vector: list[float]) -> bytes:
+        """
+        Converts the embedding from floats to raw bytes.
+        Args:
+            vector (list[float]): The embedding vector to serialize.
+        """
+        return struct.pack(f"{len(vector)}f", *vector)
 
     def file_hash_exists(self, file_hash: str) -> bool:
         """
