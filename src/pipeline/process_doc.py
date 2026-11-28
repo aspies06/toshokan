@@ -3,9 +3,13 @@ import argparse
 import base64
 import hashlib
 import uuid
-from pathlib import Path
 from docling.document_converter import DocumentConverter
 from docling_core.types.doc.document import DoclingDocument
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 from shared.db import LibraryDB
 from source import Source
 from shared.settings import load_settings

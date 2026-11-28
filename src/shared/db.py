@@ -1,8 +1,12 @@
 from __future__ import annotations
 import struct
-
 import sqlite3
 import sqlite_vec
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 from pipeline.source import Source
 
 from docling_core.transforms.chunker.hybrid_chunker import HybridChunker
