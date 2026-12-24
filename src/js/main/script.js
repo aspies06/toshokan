@@ -3,6 +3,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { PythonShell } from 'python-shell';
+import { pythonRoot } from './files.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -37,6 +38,38 @@ async function detectPythonCommand() {
 }
 
 /**
+ * Resolves the script name and PythonShell options shared by all script runners.
+ * @param {string} scriptPath - Absolute or relative path to the .py file.
+ * @param {Array<string>} args - Arguments to pass to sys.argv.
+ * @param {Object} options - Optional configuration overrides.
+ * @returns {Promise<{scriptName: string, shellOptions: Object}>}
+ */
+async function prepareScript(scriptPath, args, options) {
+    const absolutePath = path.resolve(scriptPath);
+    const pythonPath = await detectPythonCommand();
+
+    // Python puts the script's own directory (not the cwd) on sys.path, so sibling packages
+    // such as `shared` are only importable when the script runs as a module from the Python root.
+    const moduleName = path
+        .relative(pythonRoot, absolutePath)
+        .replace(/\.py$/i, '')
+        .split(path.sep)
+        .join('.');
+
+    return {
+        scriptName: moduleName,
+        shellOptions: {
+            mode: 'text',
+            pythonPath,
+            cwd: pythonRoot,
+            args,
+            pythonOptions: ['-u', '-m'], // -u: unbuffered output so logs print immediately; -m: run as module
+            ...options
+        }
+    };
+}
+
+/**
  * Executes a Python script asynchronously and returns its output.
  * 
  * @param {string} scriptPath - Absolute or relative path to the .py file.
@@ -45,23 +78,10 @@ async function detectPythonCommand() {
  * @returns {Promise<any>} The raw text output.
  */
 async function invokeScript(scriptPath, args = [], options = {}) {
-    // Resolve directory and filename automatically
-    const absolutePath = path.resolve(scriptPath);
-    const scriptFolder = path.dirname(absolutePath);
-    const scriptName = path.basename(absolutePath);
-    const pythonPath = await detectPythonCommand();
-
-    const defaultOptions = {
-        mode: 'text',
-        pythonPath,
-        scriptPath: scriptFolder,
-        args: args,
-        pythonOptions: ['-u'], // Unbuffered output so logs print immediately
-        ...options
-    };
+    const { scriptName, shellOptions } = await prepareScript(scriptPath, args, options);
 
     try {
-        const results = await PythonShell.run(scriptName, defaultOptions);
+        const results = await PythonShell.run(scriptName, shellOptions);
         if (!results || results.length === 0) {
             return null;
         }
@@ -81,19 +101,8 @@ async function invokeScript(scriptPath, args = [], options = {}) {
  * @returns {PythonShell} The PythonShell instance for the running script.
  */
 async function startScript(scriptPath, args = [], options = {}) {
-    const absolutePath = path.resolve(scriptPath);
-    const scriptName = path.basename(absolutePath);
-    const scriptFolder = path.dirname(absolutePath);
-    const pythonPath = await detectPythonCommand();  
-    
-    const shell = new PythonShell(scriptName, {
-        mode: 'text',
-        pythonPath,
-        scriptPath: scriptFolder,
-        args: args,
-        pythonOptions: ['-u'], // Unbuffered output
-        ...options
-    });
+    const { scriptName, shellOptions } = await prepareScript(scriptPath, args, options);
+    const shell = new PythonShell(scriptName, shellOptions);
 
     shell.on('message', (line) => console.log(`[${scriptName}]`, line));
     shell.on('stderr', (line) => console.error(`[${scriptName}]`, line));

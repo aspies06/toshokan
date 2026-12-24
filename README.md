@@ -27,10 +27,13 @@ Toshokan LM is an Electron-based desktop application that combines a JavaScript/
 
 ```
 src/
-├── main/        # Electron main process (Node.js)
+├── js/
+│   └── main/    # Electron main process (Node.js)
 ├── ui/          # React UI (renderer)
-├── pipeline/    # Python document pipeline
-└── server/      # Python chat server
+└── python/      # Python packages, run as modules from this folder
+    ├── pipeline/  # Document pipeline
+    ├── server/    # Chat server
+    └── shared/    # Code shared by pipeline and server
 tests/           # Unit and functional tests
 ```
 
@@ -86,11 +89,68 @@ pip install -r requirements-dev.txt
 npm start
 ```
 
+The app runs the Python scripts with the first working interpreter it finds, checking `PYTHON_PATH`, then `py`, `python` and `python3`. To use the virtual environment from step 3, set `PYTHON_PATH` to its interpreter before starting (for example `.venv\Scripts\python.exe` on Windows).
+
 ### 5. Package a distributable
 ```bash
 npm run package   # local platform
 npm run make      # installers for all platforms
 ```
+
+## Debugging Python in VS Code
+
+The app runs each Python script as a module (`python -m pipeline.process_doc`) with `src/python` as the working directory, so imports such as `shared.db` resolve against that folder. Debug configurations must do the same: use `module` rather than `program`, and set `cwd` to `src/python`.
+
+Add the following to `.vscode/launch.json`:
+
+```json
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Python: chat server",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "server.server",
+      "cwd": "${workspaceFolder}/src/python",
+      "python": "${workspaceFolder}/.venv/Scripts/python.exe",
+      "args": ["--port", "8000", "--config", "${env:APPDATA}/Toshokan LM/UserData"],
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
+      "name": "Python: process_doc",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pipeline.process_doc",
+      "cwd": "${workspaceFolder}/src/python",
+      "python": "${workspaceFolder}/.venv/Scripts/python.exe",
+      "args": [
+        "--loc", "${input:sourceFile}",
+        "--cid", "1",
+        "--config", "${env:APPDATA}/Toshokan LM/UserData"
+      ],
+      "console": "integratedTerminal",
+      "justMyCode": true
+    }
+  ],
+  "inputs": [
+    {
+      "id": "sourceFile",
+      "type": "promptString",
+      "description": "Path or URL of the document to ingest"
+    }
+  ]
+}
+```
+
+Notes:
+
+- **Interpreter:** `python` points at the Windows venv layout. On Mac / Linux use `${workspaceFolder}/.venv/bin/python`, or omit the line after selecting the venv in VS Code.
+- **Config folder:** `--config` is the folder containing `settings.json` and `library.db`. The path above is the app's real user data folder on Windows (`%APPDATA%\Toshokan LM\UserData`), so debugging `process_doc` writes to your actual library. Point it at a scratch folder containing its own `settings.json` to avoid that.
+- **Port:** the chat server config uses port 8000, the same as the app. Stop the app's server first, or choose another port.
+- **Collection:** `--cid` must be the ID of an existing collection.
+
 ## License
 
 See [LICENSE](./LICENSE).
