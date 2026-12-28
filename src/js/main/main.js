@@ -1,8 +1,12 @@
 import path from 'node:path';
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import started from 'electron-squirrel-startup';
 import { addCollection, getCollectionById, getCollections, getSources } from './db.js';
 import { getSettings, getSettingsSync, saveSettings } from './settings.js';
+import { listOllamaModels } from './ollama.js';
+import { probeProvider } from './serverStatus.js';
+import { startProvider, stopProvider, stopAllProviders, isProviderAlive, downloadLlamaModel } from './serverProcess.js';
+import { findLlamaExecutable, listLlamaModels } from './llama-cpp.js';
 import { uploadContent, createServer, stopServer } from './ipc.js';
 
 // fallback settings
@@ -21,7 +25,7 @@ const startServer = async () => {
 
 const createWindow = () => {
   const settings = getSettingsSync();
-  const { width, height } = settings.windowDimensions || { width: defaultWidth, height: defaultHeight };
+  const { width, height } = settings.general?.windowDimensions || { width: defaultWidth, height: defaultHeight };
   // Create the browser window.
   const mainWindow = new BrowserWindow({
     width: width,
@@ -71,6 +75,62 @@ const registerEventHandlers = () => {
     return await saveSettings(settings);
   });
 
+  // Handle IPC event for listing the models installed in Ollama
+  ipcMain.handle('get:ollamaModels', async (event, port) => {
+    return await listOllamaModels(port);
+  });
+
+  // Handle IPC event for checking whether a provider's server is responding on a port.
+  // A server this app launched that isn't answering yet (e.g. downloading a model) counts as loading.
+  ipcMain.handle('get:providerStatus', async (event, name, port) => {
+    const status = await probeProvider(name, port);
+    return status === 'stopped' && isProviderAlive(name) ? 'loading' : status;
+  });
+
+  // Handle IPC event for starting a provider's server; resolves to { started } or { error }
+  ipcMain.handle('start:provider', async (event, name, config) => {
+    try {
+      return { started: (await startProvider(name, config)) === 'started' };
+    } catch (err) {
+      return { error: err.message };
+    }
+  });
+
+  // Handle IPC event for stopping a provider's server; resolves to { stopped }, false if this app didn't launch it
+  ipcMain.handle('stop:provider', async (event, name) => {
+    return { stopped: stopProvider(name) };
+  });
+
+  // Handle IPC event for listing the llama.cpp models downloaded to the Hugging Face cache
+  ipcMain.handle('get:llamaModels', async () => {
+    return await listLlamaModels();
+  });
+
+  // Handle IPC event for downloading a llama.cpp model; resolves to { downloaded: true } or { error }
+  ipcMain.handle('download:llamaModel', async (event, config) => {
+    try {
+      await downloadLlamaModel(config);
+      return { downloaded: true };
+    } catch (err) {
+      return { error: err.message };
+    }
+  });
+
+  // Handle IPC event for locating the llama.cpp executable in its default install location; resolves to the path or null
+  ipcMain.handle('find:llamaExecutable', async () => {
+    return await findLlamaExecutable();
+  });
+
+  // Handle IPC event for selecting an executable file; resolves to the path or null if cancelled
+  ipcMain.handle('select:executable', async (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const filters = process.platform === 'win32'
+      ? [{ name: 'Executables', extensions: ['exe'] }, { name: 'All Files', extensions: ['*'] }]
+      : [];
+    const { canceled, filePaths } = await dialog.showOpenDialog(win, { properties: ['openFile'], filters });
+    return canceled ? null : filePaths[0];
+  });
+
   // Handle IPC event for fetching sources (for collection)
   ipcMain.handle('get:sources', async (event, collectionId) => {
     return await getSources(collectionId);
@@ -108,4 +168,7 @@ app.on('window-all-closed', () => {
   }
 });
 
-app.on('will-quit', stopServer);
+app.on('will-quit', () => {
+  stopServer();
+  stopAllProviders();
+});

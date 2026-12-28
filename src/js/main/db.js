@@ -17,7 +17,7 @@ require('sqlite-vec').load(db);
 
 // Load tables if needed
 const settings = getSettingsSync();
-db.exec(sql.getTables(settings.embedding.vectorDimensions));
+db.exec(sql.getTables(settings.pipeline.embedding.vectorDimensions));
 
 /**
  * Adds a collection to the library

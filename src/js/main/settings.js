@@ -7,18 +7,65 @@ import {
 
 // Default settings for the application
 const defaultSettings = {
-  embedding: {
-    model: 'all-MiniLM-L6-v2',
-    vectorDimensions: 384
+  general: {
+    windowDimensions: {
+      width: 1200,
+      height: 800
+    }
   },
-  llm: {
-    model: 'llama3.2'
+  chat: {
+    selectedProvider: null,
+    providers: {
+      ollama: {
+        name: 'ollama',
+        port: 11434,
+        model: null
+      },
+      'llama.cpp': {
+        name: 'llama.cpp',
+        port: 9931,
+        execPath: null,
+        huggingFaceToken: null,
+        model: null
+      }
+    }
   },
-  windowDimensions: {
-    width: 1200,
-    height: 800
+  pipeline: {
+    embedding: {
+      model: 'all-MiniLM-L6-v2',
+      vectorDimensions: 384
+    }
   }
 };
+
+const isPlainObject = (value) =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * Recursively merges source into target without mutating either.
+ * Explicit null values in source overwrite the target value.
+ * @param {object} target - The base object
+ * @param {object} source - The object whose values take precedence
+ * @returns {object} The merged object
+ */
+function deepMerge(target, source) {
+  const result = { ...target };
+  for (const [key, value] of Object.entries(source ?? {})) {
+    result[key] = isPlainObject(value) && isPlainObject(target[key])
+      ? deepMerge(target[key], value)
+      : value;
+  }
+  return result;
+}
+
+/**
+ * Parses the settings file contents, filling in any missing keys with defaults.
+ * @param {string} data - Raw settings file contents
+ * @returns {JSON} The application settings
+ */
+function parseSettings(data) {
+  return deepMerge(defaultSettings, JSON.parse(data));
+}
 
 /**
  * Gets the application settings.
@@ -27,7 +74,7 @@ const defaultSettings = {
 async function getSettings() {
   await ensureFileExists(settingsFile, JSON.stringify(defaultSettings));
   return fs.promises.readFile(settingsFile, 'utf-8')
-    .then(data => JSON.parse(data))
+    .then(parseSettings)
     .catch(err => {
       console.error('Error reading settings file:', err);
       throw err;
@@ -42,7 +89,7 @@ function getSettingsSync() {
   ensureFileExistsSync(settingsFile, JSON.stringify(defaultSettings));
   try {
     const data = fs.readFileSync(settingsFile, 'utf-8');
-    return JSON.parse(data);
+    return parseSettings(data);
   } catch (err) {
     console.error('Error reading settings file:', err);
     throw err;
@@ -69,7 +116,7 @@ async function writeSettings(settings) {
 async function saveSettings(settings) {
   try {
     const currentSettings = await getSettings();
-    await writeSettings({ ...currentSettings, ...settings });
+    await writeSettings(deepMerge(currentSettings, settings));
   } catch (err) {
     console.error('Error reading current settings:', err);
     throw err;
