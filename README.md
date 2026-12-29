@@ -89,7 +89,7 @@ pip install -r requirements-dev.txt
 npm start
 ```
 
-The app runs the Python scripts with the first working interpreter it finds, checking `PYTHON_PATH`, then `py`, `python` and `python3`. To use the virtual environment from step 3, set `PYTHON_PATH` to its interpreter before starting (for example `.venv\Scripts\python.exe` on Windows).
+The app runs Python scripts with the first working interpreter it finds, checking `PYTHON_PATH`, the repository's `.venv`, then `py`, `python` and `python3`. Set `PYTHON_PATH` before starting to override this order.
 
 ### 5. Package a distributable
 ```bash

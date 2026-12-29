@@ -3,7 +3,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { PythonShell } from 'python-shell';
-import { pythonRoot } from './files.js';
+import { appRoot, pythonRoot } from './files.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -11,14 +11,18 @@ let cachedPythonPath = null;
 
 /**
  * Detects a working Python interpreter on the system
- * Tries PTHON_PATH env var, py, python, then python3
+ * Tries PYTHON_PATH, the repository virtual environment, then system Python commands.
  * @returns {Promise<string>} The command to use for Python
  */
 async function detectPythonCommand() {
     if (cachedPythonPath) return cachedPythonPath;
 
+    const venvPython = process.platform === 'win32'
+        ? path.join(appRoot, '.venv', 'Scripts', 'python.exe')
+        : path.join(appRoot, '.venv', 'bin', 'python');
     const commands = [
         process.env.PYTHON_PATH,
+        venvPython,
         'py',
         'python',
         'python3'
