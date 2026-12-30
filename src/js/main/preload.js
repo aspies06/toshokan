@@ -13,6 +13,22 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getSettings: () => ipcRenderer.invoke('get:settings'),
     // saves the settings
     saveSettings: (settings) => ipcRenderer.invoke('save:settings', settings),
+    // lists the models installed in the Ollama server on the given port
+    getOllamaModels: (port) => ipcRenderer.invoke('get:ollamaModels', port),
+    // checks whether a provider's server is responding; resolves to 'running', 'loading', 'other' or 'stopped'
+    getProviderStatus: (name, port) => ipcRenderer.invoke('get:providerStatus', name, port),
+    // launches a provider's server with the given settings; resolves to { started } or { error }
+    startProvider: (name, config) => ipcRenderer.invoke('start:provider', name, config),
+    // stops a server launched by this app; resolves to { stopped }, false if this app didn't launch it
+    stopProvider: (name) => ipcRenderer.invoke('stop:provider', name),
+    // lists the llama.cpp models downloaded to the Hugging Face cache, as "user/repo:quant" names
+    getLlamaModels: () => ipcRenderer.invoke('get:llamaModels'),
+    // downloads a llama.cpp model; resolves to { downloaded: true } or { error }
+    downloadLlamaModel: (config) => ipcRenderer.invoke('download:llamaModel', config),
+    // locates the llama.cpp executable in its default install location; resolves to the path or null
+    findLlamaExecutable: () => ipcRenderer.invoke('find:llamaExecutable'),
+    // opens a file dialog to select an executable; resolves to the path or null if cancelled
+    selectExecutable: () => ipcRenderer.invoke('select:executable'),
     // get the sources for a given collection
     getSources: (collectionId) => ipcRenderer.invoke('get:sources', collectionId),
     // gets full path of file from the file object

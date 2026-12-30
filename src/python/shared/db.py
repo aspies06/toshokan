@@ -16,7 +16,7 @@ class LibraryDB:
     """
     def __init__(self, db_path: str, settings):
         self.db_path = db_path
-        self.model = SentenceTransformer(settings.embedding.model)
+        self.model = SentenceTransformer(settings.pipeline.embedding.model)
 
     def connect(self) -> None:
         """
